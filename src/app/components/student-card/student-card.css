@@ -4,6 +4,7 @@
  * WHY: Keeps the reusable student card consistent with the yearbook design system.
  */
 .card {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -55,3 +56,20 @@
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
   transform: translateY(-2px);
 }
+.card__save {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-white);
+  color: var(--color-muted);
+  cursor: pointer;
+}
+.card__save svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.card__save:hover, .card__save--on { color: var(--color-red); border-color: var(--color-red); }
+.card__save--on svg { fill: currentColor; }

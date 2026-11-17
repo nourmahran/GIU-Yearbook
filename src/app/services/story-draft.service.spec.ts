@@ -1,61 +1,66 @@
-import { StoryDraftService } from './story-draft.service';
+import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
+import { StoryDraft } from '../models/story-draft.model';
+import { StoryDraftService } from './story-draft.service';
 
-describe('StoryDraftService storage contract', () => {
-  const service = new StoryDraftService();
-  const values = { quote: '', story: 'Incomplete', moment: '', next: '', consent: false };
-  let entries: Map<string, string>;
+describe('StoryDraftService', () => {
+  let drafts: StoryDraftService;
+  const values: StoryDraft = { quote: '', story: 'Incomplete draft', moment: '', next: '', consent: false };
   beforeEach(() => {
-    entries = new Map();
-    vi.stubGlobal('localStorage', {
-      getItem: vi.fn((key: string) => entries.get(key) ?? null),
-      setItem: vi.fn((key: string, value: string) => entries.set(key, value)),
-      removeItem: vi.fn((key: string) => entries.delete(key)),
-    });
+    localStorage.clear();
+    TestBed.configureTestingModule({});
+    drafts = TestBed.inject(StoryDraftService);
   });
-  afterEach(() => vi.unstubAllGlobals());
-  it('round-trips an incomplete draft with its save time', () => {
-    const time = service.save('1', values);
-    expect(time).toBeTruthy();
-    expect(service.load('1')).toEqual({ savedAt: time, values });
+  afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
+  it('saves, loads and clears incomplete drafts by student key', () => {
+    expect(drafts.load('1')).toBeNull();
+    const savedAt = drafts.save('7', values);
+    expect(savedAt).toEqual(expect.any(String));
+    expect(localStorage.getItem('giu:story-draft:7')).not.toBeNull();
+    expect(drafts.load('7')).toEqual({ savedAt, values });
+    drafts.clear('7');
+    expect(drafts.load('7')).toBeNull();
   });
-  it('isolates students and only clears the requested draft', () => {
-    service.save('1', values); service.save('2', { ...values, story: 'Second student' });
-    service.clear('1');
-    expect(service.load('1')).toBeNull();
-    expect(service.load('2')?.values.story).toBe('Second student');
+  it('keeps different students independent', () => {
+    drafts.save('1', values); drafts.save('2', { ...values, story: 'Another student' });
+    drafts.clear('1');
+    expect(drafts.load('1')).toBeNull();
+    expect(drafts.load('2')?.values.story).toBe('Another student');
   });
-  it('recovers from invalid JSON', () => {
-    entries.set('giu:story-draft:1', '{');
-    expect(service.load('1')).toBeNull();
+  it('returns null for damaged JSON', () => {
+    localStorage.setItem('giu:story-draft:1', '{ this is not json');
+    expect(drafts.load('1')).toBeNull();
   });
-  it('rejects malformed values and invalid dates', () => {
-    entries.set('giu:story-draft:1', JSON.stringify({ savedAt: 'bad date', values }));
-    expect(service.load('1')).toBeNull();
-    entries.set('giu:story-draft:1', JSON.stringify({ savedAt: new Date().toISOString(), values: {...values, quote:null} }));
-    expect(service.load('1')).toBeNull();
+  it('returns null when storage is full', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    expect(drafts.save('1', values)).toBeNull();
   });
-  it('returns null when reads are blocked', () => {
-    vi.mocked(localStorage.getItem).mockImplementation(() => { throw new Error('blocked'); });
-    expect(service.load('1')).toBeNull();
-    expect(service.loadPublished('1')).toBeNull();
+  it('rejects invalid dates and malformed form values', () => {
+    localStorage.setItem('giu:story-draft:1', JSON.stringify({ savedAt: 'bad date', values }));
+    expect(drafts.load('1')).toBeNull();
+    localStorage.setItem('giu:story-draft:1', JSON.stringify({ savedAt: new Date().toISOString(), values: { ...values, quote: null } }));
+    expect(drafts.load('1')).toBeNull();
   });
-  it('reports failed writes without deleting the draft', () => {
-    service.save('1', values);
-    vi.mocked(localStorage.setItem).mockImplementation(() => { throw new Error('full'); });
-    expect(service.save('1', values)).toBeNull();
-    expect(service.publish('1', values)).toBe(false);
-    expect(service.load('1')?.values).toEqual(values);
+  it('handles blocked storage reads', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    expect(drafts.load('1')).toBeNull();
+    expect(drafts.loadPublished('1')).toBeNull();
   });
-  it('stores a local publication and clears its draft', () => {
-    service.save('1', values);
-    expect(service.publish('1', {...values, quote:'Published',consent:true})).toBe(true);
-    expect(service.load('1')).toBeNull();
-    expect(service.loadPublished('1')?.values.quote).toBe('Published');
-    expect(service.loadPublished('2')).toBeNull();
+  it('keeps a draft if publication cannot be written', () => {
+    drafts.save('1', values);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    expect(drafts.publish('1', values)).toBe(false);
+    expect(drafts.load('1')?.values).toEqual(values);
   });
-  it('recovers from corrupted published JSON', () => {
-    entries.set('giu:published-profile:1', '{');
-    expect(service.loadPublished('1')).toBeNull();
+  it('stores local publication and clears only its draft', () => {
+    drafts.save('1', values);
+    expect(drafts.publish('1', { ...values, quote: 'Published', consent: true })).toBe(true);
+    expect(drafts.load('1')).toBeNull();
+    expect(drafts.loadPublished('1')?.values.quote).toBe('Published');
+    expect(drafts.loadPublished('2')).toBeNull();
+  });
+  it('recovers from damaged published JSON', () => {
+    localStorage.setItem('giu:published-profile:1', '{');
+    expect(drafts.loadPublished('1')).toBeNull();
   });
 });
